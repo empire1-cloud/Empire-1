@@ -4,45 +4,27 @@ import PublicPageShell from '@/components/public/PublicPageShell';
 export const metadata: Metadata = {
   title: 'SERIO — Approval and receipts for AI agents · Empire-1',
   description:
-    'AI proposes. Humans decide. Every run leaves a receipt. SERIO is the Empire-1 approval and receipt layer for consequential AI agent actions.',
+    'AI proposes. Humans decide. Every run leaves a receipt. SERIO puts an approval step and a receipt behind every consequential action your AI agents take.',
 };
 
-const lifecycle = ['Proposed', 'Authorized', 'Executed', 'Receipted', 'Verified'];
-
-const gated = [
-  'Moving money — payments, invoices, payouts',
-  'Outreach — anything sent to a customer, prospect, or investor',
-  'Publishing — posts, campaigns, public pages',
-  'Permissions, ownership, deployment, deletion',
+const steps: [string, string][] = [
+  ['Agent proposes', 'Your AI agent prepares the action: a payment, a customer email, a post, a deploy.'],
+  ['SERIO holds it', 'Anything consequential stops. Nothing goes out on the agent’s say-so.'],
+  ['A person or policy decides', 'The right person approves or rejects it, or a rule you set decides.'],
+  ['Every run leaves a receipt', 'What was attempted, what actually happened, and whether it was checked.'],
 ];
 
-// Evidence-state labels follow Empire-1 doctrine. Do not move a row up a tier
-// without new verification evidence.
-const evidence: [string, string, string, string][] = [
-  [
-    'Approval gate',
-    'Built · tested',
-    'built',
-    'Agent tasks touching money, outreach, publishing, or investor and customer contact halt until a person approves. 18 automated tests pass. Not yet verified in production.',
-  ],
-  [
-    'Run receipts',
-    'Built · not yet live-verified',
-    'built',
-    'Every run records what was attempted, what happened, and whether verification ran.',
-  ],
-  [
-    'Signed receipts',
-    'Implemented as an option in Archisynapse',
-    'partial',
-    'Needs a deployment signing key and rotation rules before it is claimed live.',
-  ],
-  [
-    'Founder-Approved Intent Tokens',
-    'Named · not yet built',
-    'named',
-    'Scoped tokens that separate a suggestion from an authorization from an execution.',
-  ],
+const gated = [
+  'Money — payments, invoices, payouts',
+  'Customers — anything sent to a customer, prospect, or investor',
+  'Publishing — posts, campaigns, public pages',
+  'Control — permissions, ownership, deployment, deletion',
+];
+
+const forWho = [
+  'Teams letting AI agents send emails, move money, or post on their behalf',
+  'Operators who need to show who approved what, and when',
+  'Creators and platforms where rights and payouts must be provable',
 ];
 
 export default function SerioPage() {
@@ -51,43 +33,60 @@ export default function SerioPage() {
       <style>{`
         .serio-hero{padding-bottom:64px}
         .serio-hero h1{max-width:15ch}
-        .serio-life{margin-top:34px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;font:12px 'JetBrains Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#c7c7cd}
-        .serio-life b{color:var(--gold);font-weight:600}
-        .serio-life i{font-style:normal;color:var(--muted)}
+        .serio-cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
+        .serio-steps{margin:28px 0 0;padding:0;list-style:none;border-top:1px solid var(--line-strong);counter-reset:s}
+        .serio-steps li{display:flex;gap:20px;align-items:baseline;padding:18px 0;border-bottom:1px solid var(--line);counter-increment:s}
+        .serio-steps li::before{content:counter(s,decimal-leading-zero);flex:0 0 34px;font:11px 'JetBrains Mono',monospace;color:var(--gold)}
+        .serio-steps b{display:block;font-size:16px;color:#fff;margin-bottom:4px}
+        .serio-steps span{font-size:14px;line-height:1.55;color:#b9b9c0}
         .serio-list{margin:28px 0 0;padding:0;list-style:none;border-top:1px solid var(--line)}
         .serio-list li{display:flex;align-items:baseline;padding:15px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.5;color:#e6e6ea}
         .serio-list li::before{content:'HOLD';flex:0 0 62px;font:10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#e6007a}
-        .serio-ev{margin-top:28px;border-top:1px solid var(--line-strong)}
-        .serio-ev-row{display:grid;grid-template-columns:.8fr .9fr 1.6fr;gap:18px;padding:16px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.55}
-        .serio-ev-row b{font:12px 'JetBrains Mono',monospace;color:#fff}
-        .serio-ev-row span{font:11px 'JetBrains Mono',monospace;letter-spacing:.04em;text-transform:uppercase}
-        .serio-ev-row span.built{color:var(--gold)}
-        .serio-ev-row span.partial{color:#007aff}
-        .serio-ev-row span.named{color:var(--muted)}
-        .serio-ev-row small{color:#b9b9c0;font-size:13px}
-        .serio-note{margin-top:26px;padding:4px 0 4px 20px;border-left:2px solid var(--gold)}
-        .serio-note p{margin:0!important;max-width:none!important;font-size:14px!important}
-        .serio-founder{margin-top:18px;font:13px 'JetBrains Mono',monospace;line-height:1.9;color:#c7c7cd}
-        .serio-founder b{color:var(--gold);font-weight:500}
-        .serio-links{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
-        @media(max-width:800px){.serio-ev-row{grid-template-columns:1fr;gap:6px}}
+        .serio-list.who li::before{content:'→';color:var(--gold);font-size:13px}
       `}</style>
 
       <section className="hero wrap serio-hero">
         <div className="eyebrow">EMPIRE-1 · SERIO</div>
         <h1>AI proposes. Humans decide. Every run leaves a receipt.</h1>
         <p>
-          SERIO is the approval and receipt layer for AI agents. When an agent tries something that matters, it stops until an
-          authorized person or policy says yes. Then it leaves a record of what was attempted, what actually happened, and
-          whether it was checked.
+          SERIO puts an approval step in front of every action your AI agents take that matters, and a receipt behind it.
+          Your agents keep the speed. You keep the say.
         </p>
-        <div className="serio-life" aria-label="Action lifecycle">
-          {lifecycle.map((step, i) => (
-            <span key={step}>
-              <b>{step}</b>
-              {i < lifecycle.length - 1 && <i> →</i>}
-            </span>
-          ))}
+        <div className="serio-cta">
+          <a className="btn btn-primary" href="mailto:manda@empire1.cloud?subject=SERIO">
+            Talk to us →
+          </a>
+          <a className="btn btn-ghost" href="#how">
+            How it works ↓
+          </a>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <div className="eyebrow">THE PROBLEM</div>
+          <h2>Agents act faster than anyone can check.</h2>
+          <p>
+            AI agents can now pay invoices, email customers, publish, and change systems. When one gets it wrong, most teams
+            can&apos;t say who approved it, or whether anyone did. SERIO closes that gap.
+          </p>
+        </div>
+      </section>
+
+      <section className="section" id="how">
+        <div className="wrap">
+          <div className="eyebrow">HOW IT WORKS</div>
+          <h2>Four steps between an idea and an action.</h2>
+          <ol className="serio-steps">
+            {steps.map(([title, body]) => (
+              <li key={title}>
+                <div>
+                  <b>{title}</b>
+                  <span>{body}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
@@ -105,58 +104,35 @@ export default function SerioPage() {
 
       <section className="section">
         <div className="wrap">
-          <div className="eyebrow">FIRST PROOF · CREATOR-OWNED MUSIC</div>
+          <div className="eyebrow">WHO IT&apos;S FOR</div>
+          <h2>Anyone putting AI to work on things that can&apos;t be undone.</h2>
+          <ul className="serio-list who">
+            {forWho.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <div className="eyebrow">BUILT FIRST FOR CREATORS</div>
           <h2>The creator comes first.</h2>
           <p>
-            Empire-1 is starting with music. Lyrica is the creator-facing layer for rights and provenance; Archisynapse is the
-            money path. Creator → Rights → Provenance → Proof → Use → Economics → Creator. Every step that touches a
-            creator&apos;s work or money runs through the same rule: approved first, receipted after.
+            We&apos;re starting with music. When a creator&apos;s work is used or paid out, the same rule applies: approved first,
+            receipted after. Lyrica handles rights and provenance; Archisynapse handles the money.
           </p>
         </div>
       </section>
 
       <section className="section">
         <div className="wrap">
-          <div className="eyebrow">EVIDENCE BEFORE CLAIMS</div>
-          <h2>What exists, and what still has to be proved.</h2>
-          <div className="serio-ev">
-            {evidence.map(([area, state, tier, detail]) => (
-              <div className="serio-ev-row" key={area}>
-                <b>{area}</b>
-                <span className={tier}>{state}</span>
-                <small>{detail}</small>
-              </div>
-            ))}
-          </div>
-          <div className="serio-note">
-            <p>
-              <strong>No invented traction.</strong> This page lists no revenue, customer, or user numbers. Status labels
-              change only when new verification exists.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="wrap">
-          <div className="eyebrow">FOUNDER · RAISE</div>
-          <h2>Pre-seed. Raising $2M on a SAFE.</h2>
-          <div className="serio-founder">
-            <b>Manda Mora</b> — solo technical founder
-            <br />
-            San Bernardino, California
-            <br />
-            manda@empire1.cloud
-          </div>
-          <div className="serio-links">
-            <a className="btn btn-primary" href="mailto:manda@empire1.cloud?subject=SERIO%20%E2%80%94%20intro">
-              Talk to the founder →
-            </a>
-            <a className="btn btn-ghost" href="https://github.com/empire1-cloud/empire-1" target="_blank" rel="noreferrer">
-              Inspect the code ↗
-            </a>
-            <a className="btn btn-ghost" href="/archisynapse">
-              Archisynapse proof →
+          <div className="eyebrow">GET STARTED</div>
+          <h2>Put your agents behind SERIO.</h2>
+          <p>Tell us what your agents do today, and we&apos;ll show you where approvals and receipts belong.</p>
+          <div className="serio-cta">
+            <a className="btn btn-primary" href="mailto:manda@empire1.cloud?subject=SERIO">
+              Talk to us →
             </a>
           </div>
         </div>
