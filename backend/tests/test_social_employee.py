@@ -171,3 +171,50 @@ def test_concurrent_receipts_keep_one_chain():
     receipts = run(store.list_receipts(OWNER))
     assert len(receipts) == 5
     assert verify_chain(receipts)
+
+
+def test_mongo_head_lookup_does_not_depend_on_history_size():
+    """MongoStore finds the chain head among the newest receipts, with no history cap."""
+    from app.social_employee.receipts import GENESIS as G
+    from app.social_employee.store import MongoStore
+
+    class Cursor:
+        def __init__(self, docs):
+            self.docs = docs
+
+        def sort(self, key, direction):
+            self.docs = sorted(self.docs, key=lambda d: d.get(key, ""), reverse=direction < 0)
+            return self
+
+        def limit(self, n):
+            self.docs = self.docs[:n]
+            return self
+
+        def __aiter__(self):
+            self._it = iter(self.docs)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration:
+                raise StopAsyncIteration
+
+    class Collection:
+        def __init__(self, docs):
+            self.docs = docs
+
+        def find(self, query, projection=None):
+            return Cursor([d for d in self.docs if all(d.get(k) == v for k, v in query.items())])
+
+        async def find_one(self, query, projection=None):
+            return next((d for d in self.docs if all(d.get(k) == v for k, v in query.items())), None)
+
+    docs, prev = [], G
+    for i in range(6000):
+        h = f"h{i:05d}"
+        docs.append({"owner_id": OWNER, "hash": h, "prev_hash": prev, "created_at": f"2026-12-11T00:00:{i:05d}"})
+        prev = h
+    store = MongoStore({"social_employee_receipts": Collection(docs)})
+    assert run(store.last_receipt_hash(OWNER)) == "h05999"
+    assert run(MongoStore({"social_employee_receipts": Collection([])}).last_receipt_hash(OWNER)) == G

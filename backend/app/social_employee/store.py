@@ -158,8 +158,19 @@ class MongoStore:
             _RECEIPT_INDEX_READY = True
 
     async def last_receipt_hash(self, owner_id):
+        # The head is the receipt nothing links to yet. The unique (owner_id, prev_hash)
+        # index keeps the chain linear, so check the newest receipts first instead of
+        # loading the whole history.
+        receipts = self._c("receipts")
+        cursor = receipts.find({"owner_id": owner_id}, {"_id": 0, "hash": 1}).sort("created_at", -1).limit(50)
+        async for doc in cursor:
+            if not await receipts.find_one({"owner_id": owner_id, "prev_hash": doc["hash"]}, {"_id": 1}):
+                return doc["hash"]
+        if await receipts.find_one({"owner_id": owner_id}, {"_id": 1}) is None:
+            return GENESIS
+        # Fallback for heavy clock skew: walk the full chain.
         chain = await self.list_receipts(owner_id)
-        return chain[-1].hash if chain else GENESIS
+        return chain[-1].hash
 
     async def append_receipt(self, receipt):
         from pymongo.errors import DuplicateKeyError
@@ -172,6 +183,6 @@ class MongoStore:
         return True
 
     async def list_receipts(self, owner_id, business_id=None):
-        docs = await self._c("receipts").find({"owner_id": owner_id}, {"_id": 0}).to_list(5000)
+        docs = await self._c("receipts").find({"owner_id": owner_id}, {"_id": 0}).to_list(length=None)
         chain = order_chain([Receipt(**d) for d in docs])
         return [r for r in chain if business_id is None or r.business_id == business_id]
