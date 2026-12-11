@@ -34,14 +34,17 @@ class InvalidState(ValueError):
 
 
 async def record(store: Store, owner_id: str, business_id: str, action: str, subject_type: str,
-                 subject_id: str, actor: str, detail: Optional[dict] = None) -> Receipt:
-    prev = await store.last_receipt_hash(owner_id)
-    receipt = seal(Receipt(
-        owner_id=owner_id, business_id=business_id, action=action, subject_type=subject_type,
-        subject_id=subject_id, actor=actor, detail=detail or {}, prev_hash=prev,
-    ))
-    await store.append_receipt(receipt)
-    return receipt
+                 subject_id: str, actor: str, detail: Optional[dict] = None, attempts: int = 5) -> Receipt:
+    """Append a receipt to the owner's chain, retrying if another writer took the head first."""
+    for _ in range(attempts):
+        prev = await store.last_receipt_hash(owner_id)
+        receipt = seal(Receipt(
+            owner_id=owner_id, business_id=business_id, action=action, subject_type=subject_type,
+            subject_id=subject_id, actor=actor, detail=detail or {}, prev_hash=prev,
+        ))
+        if await store.append_receipt(receipt):
+            return receipt
+    raise RuntimeError("could not append receipt after repeated concurrent writes")
 
 
 async def create_business(store: Store, owner_id: str, data: BusinessProfileIn) -> BusinessProfile:

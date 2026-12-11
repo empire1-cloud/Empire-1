@@ -149,3 +149,25 @@ def test_concurrent_decisions_only_one_wins():
     assert sum(isinstance(o, service.InvalidState) for o in outcomes) == 1
     decided = [r.action for r in run(store.list_receipts(OWNER)) if r.action in ("AUTHORIZED", "SKIPPED")]
     assert len(decided) == 1
+
+
+def test_concurrent_receipts_keep_one_chain():
+    store = MemoryStore()
+
+    class SlowHead(MemoryStore):
+        async def last_receipt_hash(self, owner_id):
+            head = await MemoryStore.last_receipt_hash(self, owner_id)
+            await asyncio.sleep(0)  # let the other writer read the same head
+            return head
+
+    store = SlowHead()
+
+    async def many():
+        await asyncio.gather(*[
+            service.record(store, OWNER, "biz", "PROPOSED", "post", f"p{i}", "ai") for i in range(5)
+        ])
+
+    run(many())
+    receipts = run(store.list_receipts(OWNER))
+    assert len(receipts) == 5
+    assert verify_chain(receipts)

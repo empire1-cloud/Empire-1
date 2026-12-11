@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Optional, Protocol
 
 from .models import AdDraft, BusinessProfile, DraftStatus, PostDraft, Receipt, VisibilityCheck
-from .receipts import GENESIS
+from .receipts import GENESIS, order_chain
 
 
 class Store(Protocol):
@@ -25,7 +25,7 @@ class Store(Protocol):
     async def save_visibility(self, check: VisibilityCheck) -> None: ...
     async def list_visibility(self, owner_id: str, business_id: str) -> list[VisibilityCheck]: ...
     async def last_receipt_hash(self, owner_id: str) -> str: ...
-    async def append_receipt(self, receipt: Receipt) -> None: ...
+    async def append_receipt(self, receipt: Receipt) -> bool: ...
     async def list_receipts(self, owner_id: str, business_id: Optional[str] = None) -> list[Receipt]: ...
 
 
@@ -77,17 +77,22 @@ class MemoryStore:
         return [c for c in self.checks.values() if c.owner_id == owner_id and c.business_id == business_id]
 
     async def last_receipt_hash(self, owner_id):
-        mine = [r for r in self.receipts if r.owner_id == owner_id]
+        mine = order_chain([r for r in self.receipts if r.owner_id == owner_id])
         return mine[-1].hash if mine else GENESIS
 
     async def append_receipt(self, receipt):
+        # No await between check and append, so this is atomic on one event loop.
+        if any(r.owner_id == receipt.owner_id and r.prev_hash == receipt.prev_hash for r in self.receipts):
+            return False
         self.receipts.append(receipt)
+        return True
 
     async def list_receipts(self, owner_id, business_id=None):
-        return [
-            r for r in self.receipts
-            if r.owner_id == owner_id and (business_id is None or r.business_id == business_id)
-        ]
+        chain = order_chain([r for r in self.receipts if r.owner_id == owner_id])
+        return [r for r in chain if business_id is None or r.business_id == business_id]
+
+
+_RECEIPT_INDEX_READY = False
 
 
 class MongoStore:
@@ -145,17 +150,28 @@ class MongoStore:
         docs = await self._c("visibility").find({"owner_id": owner_id, "business_id": business_id}, {"_id": 0}).to_list(500)
         return [VisibilityCheck(**d) for d in docs]
 
+    async def _ensure_receipt_index(self):
+        global _RECEIPT_INDEX_READY
+        if not _RECEIPT_INDEX_READY:
+            # One receipt per (owner, prev_hash): a second writer racing on the same head fails.
+            await self._c("receipts").create_index([("owner_id", 1), ("prev_hash", 1)], unique=True)
+            _RECEIPT_INDEX_READY = True
+
     async def last_receipt_hash(self, owner_id):
-        doc = await self._c("receipts").find_one({"owner_id": owner_id}, {"_id": 0, "hash": 1}, sort=[("created_at", -1), ("seq", -1)])
-        return doc["hash"] if doc else GENESIS
+        chain = await self.list_receipts(owner_id)
+        return chain[-1].hash if chain else GENESIS
 
     async def append_receipt(self, receipt):
-        count = await self._c("receipts").count_documents({"owner_id": receipt.owner_id})
-        await self._c("receipts").insert_one({**receipt.model_dump(mode="json"), "seq": count})
+        from pymongo.errors import DuplicateKeyError
+
+        await self._ensure_receipt_index()
+        try:
+            await self._c("receipts").insert_one(receipt.model_dump(mode="json"))
+        except DuplicateKeyError:
+            return False
+        return True
 
     async def list_receipts(self, owner_id, business_id=None):
-        query = {"owner_id": owner_id}
-        if business_id:
-            query["business_id"] = business_id
-        docs = await self._c("receipts").find(query, {"_id": 0, "seq": 0}).sort([("created_at", 1), ("seq", 1)]).to_list(5000)
-        return [Receipt(**d) for d in docs]
+        docs = await self._c("receipts").find({"owner_id": owner_id}, {"_id": 0}).to_list(5000)
+        chain = order_chain([Receipt(**d) for d in docs])
+        return [r for r in chain if business_id is None or r.business_id == business_id]
