@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Optional, Protocol
 
-from .models import AdDraft, BusinessProfile, PostDraft, Receipt, VisibilityCheck
+from .models import AdDraft, BusinessProfile, DraftStatus, PostDraft, Receipt, VisibilityCheck
 from .receipts import GENESIS
 
 
@@ -18,6 +18,7 @@ class Store(Protocol):
     async def list_businesses(self, owner_id: str) -> list[BusinessProfile]: ...
     async def save_post(self, post: PostDraft) -> None: ...
     async def get_post(self, owner_id: str, post_id: str) -> Optional[PostDraft]: ...
+    async def save_post_if_status(self, post: PostDraft, expected: DraftStatus) -> bool: ...
     async def list_posts(self, owner_id: str, business_id: str) -> list[PostDraft]: ...
     async def save_ad(self, ad: AdDraft) -> None: ...
     async def list_ads(self, owner_id: str, business_id: str) -> list[AdDraft]: ...
@@ -51,7 +52,14 @@ class MemoryStore:
 
     async def get_post(self, owner_id, post_id):
         post = self.posts.get(post_id)
-        return post if post and post.owner_id == owner_id else None
+        return post.model_copy() if post and post.owner_id == owner_id else None
+
+    async def save_post_if_status(self, post, expected):
+        current = self.posts.get(post.id)
+        if not current or current.owner_id != post.owner_id or current.status != expected:
+            return False
+        self.posts[post.id] = post
+        return True
 
     async def list_posts(self, owner_id, business_id):
         return [p for p in self.posts.values() if p.owner_id == owner_id and p.business_id == business_id]
@@ -111,6 +119,13 @@ class MongoStore:
     async def get_post(self, owner_id, post_id):
         doc = await self._c("posts").find_one({"id": post_id, "owner_id": owner_id}, {"_id": 0})
         return PostDraft(**doc) if doc else None
+
+    async def save_post_if_status(self, post, expected):
+        result = await self._c("posts").replace_one(
+            {"id": post.id, "owner_id": post.owner_id, "status": expected.value},
+            post.model_dump(mode="json"),
+        )
+        return result.modified_count == 1
 
     async def list_posts(self, owner_id, business_id):
         docs = await self._c("posts").find({"owner_id": owner_id, "business_id": business_id}, {"_id": 0}).sort("created_at", 1).to_list(1000)

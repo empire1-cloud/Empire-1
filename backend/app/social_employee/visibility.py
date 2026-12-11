@@ -31,8 +31,10 @@ def default_questions(biz: BusinessProfile, limit: int = 10) -> list[str]:
 
 
 def _normalize(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    """Casefold and drop accents, but keep letters of every script."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(re.findall(r"[^\W_]+", stripped))
 
 
 def is_mentioned(business_name: str, answer: str) -> bool:

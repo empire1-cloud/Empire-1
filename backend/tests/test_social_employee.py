@@ -124,3 +124,28 @@ def test_tampered_receipt_breaks_chain():
     assert verify_chain(receipts)
     receipts[0].detail = {"name": "changed"}
     assert not verify_chain(receipts)
+
+
+def test_is_mentioned_keeps_non_latin_names():
+    assert is_mentioned("東京ラーメン", "Try 東京ラーメン near the station.")
+    assert not is_mentioned("東京ラーメン", "Try 大阪ラーメン instead.")
+    assert not is_mentioned("Café 東京", "Café is open late")
+
+
+def test_concurrent_decisions_only_one_wins():
+    store = MemoryStore()
+    biz = make_business(store)
+    post = run(service.draft_week(store, fake_llm({"posts": [{"channel": "instagram", "caption": "Hi"}]}),
+                                  OWNER, biz.id, PlanRequest()))["posts"][0]
+
+    async def both():
+        return await asyncio.gather(
+            service.decide_post(store, OWNER, post.id, Decision(approve=True)),
+            service.decide_post(store, OWNER, post.id, Decision(approve=False)),
+            return_exceptions=True,
+        )
+
+    outcomes = run(both())
+    assert sum(isinstance(o, service.InvalidState) for o in outcomes) == 1
+    decided = [r.action for r in run(store.list_receipts(OWNER)) if r.action in ("AUTHORIZED", "SKIPPED")]
+    assert len(decided) == 1

@@ -82,7 +82,9 @@ async def decide_post(store: Store, owner_id: str, post_id: str, decision: Decis
         post.caption = decision.caption.strip()
     post.status = DraftStatus.APPROVED if decision.approve else DraftStatus.SKIPPED
     post.decided_at = datetime.now(timezone.utc).isoformat()
-    await store.save_post(post)
+    # Compare-and-set: only one decision can move a post out of DRAFT.
+    if not await store.save_post_if_status(post, DraftStatus.DRAFT):
+        raise InvalidState("post was already decided")
     await record(store, owner_id, post.business_id, "AUTHORIZED" if decision.approve else "SKIPPED",
                  "post", post.id, "owner", {"edited": edited})
     return {"post": post, "publish_state": publish_state(post.channel) if decision.approve else None}
