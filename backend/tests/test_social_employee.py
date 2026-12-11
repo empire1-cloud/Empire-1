@@ -1,0 +1,126 @@
+"""Tests for the AI Social Media Employee (v1, drafts-only)."""
+
+import asyncio
+import json
+
+import pytest
+
+from app.social_employee import service
+from app.social_employee.models import (
+    AdRequest, BusinessProfileIn, Channel, Decision, DraftStatus, PlanRequest, VisibilityRequest,
+)
+from app.social_employee.llm import parse_json
+from app.social_employee.receipts import verify_chain
+from app.social_employee.store import MemoryStore
+from app.social_employee.visibility import is_mentioned
+
+OWNER = "owner-1"
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def fake_llm(payload):
+    calls = []
+
+    async def llm(system, user, model_ref):
+        calls.append((system, user, model_ref))
+        return payload if isinstance(payload, str) else json.dumps(payload)
+
+    llm.calls = calls
+    return llm
+
+
+def make_business(store, **overrides):
+    data = dict(name="Tacos El Sol", category="taqueria", city="San Bernardino",
+                services=["birria tacos", "catering"], channels=[Channel.INSTAGRAM, Channel.GOOGLE_BUSINESS])
+    data.update(overrides)
+    return run(service.create_business(store, OWNER, BusinessProfileIn(**data)))
+
+
+def test_parse_json_handles_fences_and_prose():
+    assert parse_json('Sure!\n```json\n{"a": 1}\n```') == {"a": 1}
+    with pytest.raises(ValueError):
+        parse_json("no json here")
+
+
+def test_draft_week_keeps_only_valid_posts_and_logs_receipts():
+    store = MemoryStore()
+    biz = make_business(store)
+    llm = fake_llm({"posts": [
+        {"channel": "instagram", "day": "Mon", "caption": "Birria Monday is here.", "language": "en"},
+        {"channel": "facebook", "day": "Tue", "caption": "Not enabled channel"},
+        {"channel": "tiktok", "caption": "Unknown"},
+        {"channel": "google_business", "caption": ""},
+        {"channel": "google_business", "caption": "x" * 1501},
+    ]})
+    out = run(service.draft_week(store, llm, OWNER, biz.id, PlanRequest()))
+    assert [p.channel for p in out["posts"]] == [Channel.INSTAGRAM]
+    assert len(out["problems"]) == 4
+    assert "Never invent prices" in llm.calls[0][0]
+    actions = [r.action for r in run(store.list_receipts(OWNER))]
+    assert actions == ["REGISTERED", "PROPOSED"]
+
+
+def test_approval_flow_and_no_double_decision():
+    store = MemoryStore()
+    biz = make_business(store)
+    llm = fake_llm({"posts": [{"channel": "instagram", "caption": "Hello"}]})
+    post = run(service.draft_week(store, llm, OWNER, biz.id, PlanRequest()))["posts"][0]
+    out = run(service.decide_post(store, OWNER, post.id, Decision(approve=True, caption="Hello, San Bernardino")))
+    assert out["post"].status == DraftStatus.APPROVED
+    assert out["post"].caption == "Hello, San Bernardino"
+    assert out["publish_state"] == "waiting_for_channel_connection"
+    with pytest.raises(service.InvalidState):
+        run(service.decide_post(store, OWNER, post.id, Decision(approve=False)))
+    receipts = run(store.list_receipts(OWNER))
+    assert receipts[-1].action == "AUTHORIZED" and receipts[-1].detail == {"edited": True}
+    assert verify_chain(receipts)
+
+
+def test_other_owner_cannot_see_or_decide():
+    store = MemoryStore()
+    biz = make_business(store)
+    post = run(service.draft_week(store, fake_llm({"posts": [{"channel": "instagram", "caption": "Hi"}]}),
+                                  OWNER, biz.id, PlanRequest()))["posts"][0]
+    with pytest.raises(service.NotFound):
+        run(service.decide_post(store, "someone-else", post.id, Decision(approve=True)))
+    with pytest.raises(service.NotFound):
+        run(service.draft_week(store, fake_llm({"posts": []}), "someone-else", biz.id, PlanRequest()))
+
+
+def test_ad_budget_never_exceeds_owner_limit():
+    store = MemoryStore()
+    biz = make_business(store)
+    llm = fake_llm({"ads": [
+        {"headline": "Birria near you", "body": "Fresh daily.", "audience": "5 miles", "suggested_daily_budget_usd": 80},
+        {"headline": "Catering", "body": "Parties.", "suggested_daily_budget_usd": 7},
+    ]})
+    out = run(service.draft_ads(store, llm, OWNER, biz.id, AdRequest(max_daily_budget_usd=10)))
+    assert [a.suggested_daily_budget_usd for a in out["ads"]] == [10, 7]
+    assert all(a.status == DraftStatus.DRAFT for a in out["ads"])
+
+
+def test_visibility_counts_mentions_and_suggests_fixes():
+    store = MemoryStore()
+    biz = make_business(store, website=None)
+    llm = fake_llm("Try Tacos El Sol on Baseline, or La Fiesta.")
+    check = run(service.check_visibility(store, llm, OWNER, biz.id, VisibilityRequest(questions=["Best tacos?"])))
+    assert check.mentioned_count == 1 and check.question_count == 1
+    assert any("website" in f for f in check.fixes)
+
+
+def test_is_mentioned_ignores_case_and_accents():
+    assert is_mentioned("Café Luna", "you could try cafe luna downtown")
+    assert not is_mentioned("Luna", "Lunar Grill is good")
+
+
+def test_tampered_receipt_breaks_chain():
+    store = MemoryStore()
+    make_business(store)
+    make_business(store, name="Second")
+    receipts = run(store.list_receipts(OWNER))
+    assert verify_chain(receipts)
+    receipts[0].detail = {"name": "changed"}
+    assert not verify_chain(receipts)

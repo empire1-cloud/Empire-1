@@ -65,6 +65,7 @@ from app.routers.empire_router import router as empire_router
 from app.routers.gtm_layer import router as gtm_layer_router
 from app.routers.revenue_os import router as revenue_os_router
 from app.routers.revenue_receipts import router as revenue_receipts_router
+from app.routers.social_employee import router as social_employee_router
 
 # Import and include all engine routers
 from routers.engines import (
@@ -109,6 +110,7 @@ api_router.include_router(gtm_router)  # Internal GTM (campaigns, outreach, laun
 api_router.include_router(gtm_layer_router)  # Empire GTM Layer (ICP scoring, signals, sequences)
 api_router.include_router(revenue_os_router)  # Empire Revenue OS (command center, receipt, offers, buyers, GTM)
 api_router.include_router(revenue_receipts_router)  # Legacy revenue receipts
+api_router.include_router(social_employee_router)  # AI Social Media Employee (v1, drafts-only)
 
 # Include protected routers (require auth)
 api_router.include_router(history_protected_router)  # /api/history (protected)
