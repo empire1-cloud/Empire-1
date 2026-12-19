@@ -1,0 +1,7 @@
+{"elements": [
+ {"type": "node", "id": 1, "lat": 34.1, "lon": -117.3, "tags": {"amenity": "restaurant", "name": "Mariscos Ejemplo", "cuisine": "mexican;seafood", "addr:housenumber": "100", "addr:street": "E Example St", "addr:unit": "B", "addr:postcode": "92410", "phone": "(909) 555-0100", "opening_hours": "Mo-Th 10:00-20:00; Fr-Su 09:00-22:00"}},
+ {"type": "way", "id": 2, "center": {"lat": 34.11, "lon": -117.31}, "tags": {"amenity": "fast_food", "name": "Taco Bell", "brand": "Taco Bell", "website": "https://www.tacobell.com"}},
+ {"type": "node", "id": 3, "lat": 34.12, "lon": -117.32, "tags": {"amenity": "restaurant", "name": "Taqueria Facebook Only", "cuisine": "mexican", "website": "https://www.facebook.com/taqueriafb", "contact:instagram": "https://instagram.com/taqueriafb"}},
+ {"type": "node", "id": 4, "lat": 34.13, "lon": -117.33, "tags": {"amenity": "cafe", "name": "Modern Cafe", "website": "https://moderncafe.example"}},
+ {"type": "node", "id": 5, "lat": 34.14, "lon": -117.34, "tags": {"amenity": "restaurant"}}
+]}

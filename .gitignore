@@ -104,3 +104,7 @@ frontend/node_modules/.cache/default-development/13.pack
 session-ses_*.md
 session-*.log
 frontend/
+
+# First Look Sites lead finder output (local leads and previews)
+backend/out/
+out/
