@@ -36,6 +36,7 @@ class Lead:
     cuisine: Optional[str] = None
     address: Optional[str] = None
     city: Optional[str] = None
+    state: Optional[str] = None  # shown as written, e.g. "CA"
     postcode: Optional[str] = None
     phone: Optional[str] = None
     website: Optional[str] = None
@@ -49,10 +50,11 @@ class Lead:
     tier: str = "C"
     score_reasons: List[str] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
+    key: Optional[str] = None  # unique folder name when two leads share a name
 
     @property
     def slug(self) -> str:
-        return slugify(self.name)
+        return self.key or slugify(self.name)
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -62,10 +64,36 @@ class Lead:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Lead":
         data = dict(data)
-        data.pop("slug", None)
+        slug = data.pop("slug", None)
+        if slug and not data.get("key") and slug != slugify(data.get("name", "")):
+            data["key"] = slug
         check = data.pop("website_check", None)
         known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
         lead = cls(**{k: v for k, v in data.items() if k in known})
         if isinstance(check, dict):
             lead.website_check = WebsiteCheck(**check)
         return lead
+
+
+def assign_unique_slugs(leads: List["Lead"]) -> None:
+    """Give leads that share a name distinct folder names, so no preview overwrites another."""
+    counts: Dict[str, int] = {}
+    for lead in leads:
+        base = slugify(lead.name)
+        counts[base] = counts.get(base, 0) + 1
+    used: set = set()
+    for lead in leads:
+        base = slugify(lead.name)
+        if counts[base] == 1:
+            lead.key = None
+            used.add(base)
+            continue
+        extra = lead.address or lead.source_id or ""
+        cand = slugify(f"{lead.name} {extra}") if extra else base
+        n = 2
+        unique = cand
+        while unique in used:
+            unique = f"{cand}-{n}"
+            n += 1
+        lead.key = unique
+        used.add(unique)

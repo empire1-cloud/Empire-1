@@ -149,3 +149,37 @@ def test_cli_find_and_build_offline(tmp_path, capsys):
     assert cli.main(["build", "--leads", str(out / "leads.json"), "--out", str(prev)]) == 0
     assert (prev / "mariscos-uno" / "index.html").exists()
     assert not (prev / "cafe-dos").exists()
+
+
+def test_osm_failure_keeps_existing_outputs(tmp_path, monkeypatch):
+    out = tmp_path / "leads"
+    out.mkdir()
+    (out / "leads.json").write_text('[{"name": "Keep Me", "source": "x"}]')
+
+    def boom(*a, **k):
+        raise OSError("blocked")
+
+    monkeypatch.setattr(cli, "fetch_osm_leads", boom)
+    assert cli.main(["find", "--skip-site-check", "--out", str(out)]) == 1
+    assert "Keep Me" in (out / "leads.json").read_text()
+
+
+def test_state_comes_from_lead_not_hardcoded():
+    az = Lead(name="Tacos AZ", source="CSV: t", address="1 A St", city="Phoenix", state="AZ", postcode="85001")
+    page = render_preview(az)
+    assert "Phoenix, AZ 85001" in page and ", CA" not in page
+    osm = parse_overpass(json.loads(FIX.read_text()), default_city="San Bernardino", default_state="CA")
+    assert osm[0].state == "CA"
+
+
+def test_same_name_leads_get_separate_preview_folders(tmp_path):
+    from app.first_look.models import assign_unique_slugs
+    a = Lead(name="Mariscos Uno", source="CSV", address="1 A St")
+    b = Lead(name="Mariscos Uno", source="CSV", address="9 B Ave")
+    c = Lead(name="Solo Spot", source="CSV")
+    assign_unique_slugs([a, b, c])
+    assert a.slug != b.slug and c.slug == "solo-spot"
+    pa, pb = build_preview(a, str(tmp_path)), build_preview(b, str(tmp_path))
+    assert pa != pb and pa.exists() and pb.exists()
+    again = Lead.from_dict(b.to_dict())
+    assert again.slug == b.slug

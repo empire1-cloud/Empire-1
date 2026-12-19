@@ -141,7 +141,8 @@ def render_preview(lead: Lead, extras: Optional[Dict[str, Any]] = None,
     t = pick_theme(lead, theme or ex.get("theme"))
     name = ex.get("display_name") or lead.name
     city = lead.city or ""
-    full_address = ", ".join(p for p in [lead.address, city, " ".join(p for p in ["CA", lead.postcode or ""] if p).strip()] if p)
+    region = " ".join(p for p in [lead.state, lead.postcode] if p)
+    full_address = ", ".join(p for p in [lead.address, city, region] if p)
     maps_url = ("https://www.google.com/maps/search/?api=1&query="
                 + urllib.parse.quote(f"{name} {full_address}")) if lead.address else None
     phone = ex.get("phone") or lead.phone

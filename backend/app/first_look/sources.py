@@ -55,7 +55,11 @@ def _join_address(tags: Dict[str, str]) -> Optional[str]:
     return street or tags.get("addr:full")
 
 
-def parse_overpass(payload: Dict, default_city: Optional[str] = None) -> List[Lead]:
+STATE_CODES = {"California": "CA", "Arizona": "AZ", "Nevada": "NV", "Oregon": "OR", "Texas": "TX"}
+
+
+def parse_overpass(payload: Dict, default_city: Optional[str] = None,
+                   default_state: Optional[str] = None) -> List[Lead]:
     """Turn an Overpass JSON response into leads. Unnamed places are skipped."""
     leads: List[Lead] = []
     for el in payload.get("elements", []):
@@ -78,6 +82,7 @@ def parse_overpass(payload: Dict, default_city: Optional[str] = None) -> List[Le
             cuisine=tags.get("cuisine"),
             address=_join_address(tags),
             city=tags.get("addr:city") or default_city,
+            state=tags.get("addr:state") or default_state,
             postcode=tags.get("addr:postcode"),
             phone=tags.get("phone") or tags.get("contact:phone"),
             website=tags.get("website") or tags.get("contact:website") or tags.get("url"),
@@ -96,10 +101,11 @@ def fetch_osm_leads(city: str, state: str = "California",
     query = build_overpass_query(city, state)
     body = urllib.parse.urlencode({"data": query}).encode()
     raw = fetch(OVERPASS_URL, body)
-    return parse_overpass(json.loads(raw), default_city=city)
+    return parse_overpass(json.loads(raw), default_city=city,
+                          default_state=STATE_CODES.get(state, state))
 
 
-CSV_FIELDS = ("name", "address", "city", "postcode", "phone", "website", "cuisine",
+CSV_FIELDS = ("name", "address", "city", "state", "postcode", "phone", "website", "cuisine",
               "category", "hours", "facebook", "instagram", "tiktok", "notes", "source")
 
 
@@ -117,6 +123,7 @@ def load_csv_leads(path: str) -> List[Lead]:
                 source=row.get("source") or f"CSV: {path.rsplit('/', 1)[-1]}",
                 address=row.get("address") or None,
                 city=row.get("city") or None,
+                state=row.get("state") or None,
                 postcode=row.get("postcode") or None,
                 phone=row.get("phone") or None,
                 website=row.get("website") or None,
@@ -141,7 +148,7 @@ def dedupe(leads: Iterable[Lead]) -> List[Lead]:
             out[key] = lead
             continue
         kept = out[key]
-        for attr in ("address", "city", "postcode", "phone", "website", "hours", "cuisine"):
+        for attr in ("address", "city", "state", "postcode", "phone", "website", "hours", "cuisine"):
             if not getattr(kept, attr) and getattr(lead, attr):
                 setattr(kept, attr, getattr(lead, attr))
         for k, v in lead.socials.items():

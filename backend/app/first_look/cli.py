@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import List
 
-from .models import Lead
+from .models import Lead, assign_unique_slugs
 from .preview import build_preview, load_extras
 from .scoring import rank
 from .site_check import check_website
@@ -48,17 +48,22 @@ def _write_outputs(leads: List[Lead], out: Path) -> None:
 
 def cmd_find(args: argparse.Namespace) -> int:
     leads: List[Lead] = []
+    osm_failed = False
     if not args.no_osm:
         try:
             leads += fetch_osm_leads(args.city, args.state)
             print(f"OpenStreetMap: {len(leads)} named food places in {args.city}")
         except Exception as err:  # network blocked, Overpass busy, etc.
+            osm_failed = True
             print(f"OpenStreetMap lookup failed: {err}", file=sys.stderr)
     for path in args.csv or []:
         rows = load_csv_leads(path)
         print(f"{path}: {len(rows)} rows")
         leads += rows
     leads = dedupe(leads)
+    if not leads:
+        print("No leads found, so existing outputs were left unchanged.", file=sys.stderr)
+        return 1 if osm_failed or args.no_osm else 0
     for i, lead in enumerate(leads):
         if args.skip_site_check:
             from .models import WebsiteCheck
@@ -70,6 +75,7 @@ def cmd_find(args: argparse.Namespace) -> int:
                 time.sleep(args.delay)
             lead.website_check = check_website(lead.website)
     leads = rank(leads)
+    assign_unique_slugs(leads)
     if args.min_tier:
         allowed = {"A": "A", "B": "AB", "C": "ABC"}[args.min_tier]
         leads = [l for l in leads if l.tier in allowed]
@@ -82,6 +88,7 @@ def cmd_find(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     data = json.loads(Path(args.leads).read_text(encoding="utf-8"))
     leads = [Lead.from_dict(d) for d in data]
+    assign_unique_slugs(leads)
     if args.slug:
         chosen = [l for l in leads if l.slug == args.slug]
         if not chosen:
