@@ -76,22 +76,27 @@ class Lead:
 
 
 def assign_unique_slugs(leads: List["Lead"]) -> None:
-    """Give leads that share a name distinct folder names, so no preview overwrites another."""
+    """Give leads that share a name distinct folder names, so no preview overwrites another.
+
+    A key already recorded (for example in leads.json) is kept, so a slug that
+    `find` printed still works in `build` even after filtering.
+    """
     counts: Dict[str, int] = {}
     for lead in leads:
-        base = slugify(lead.name)
-        counts[base] = counts.get(base, 0) + 1
-    used: set = set()
+        counts[lead.slug] = counts.get(lead.slug, 0) + 1
+    used = {lead.slug for lead in leads if counts[lead.slug] == 1}
+    seen: set = set()
     for lead in leads:
-        base = slugify(lead.name)
-        if counts[base] == 1:
-            lead.key = None
-            used.add(base)
+        current = lead.slug
+        if counts[current] == 1:
+            continue
+        if current not in seen and lead.key:
+            seen.add(current)
+            used.add(current)
             continue
         extra = lead.address or lead.source_id or ""
-        cand = slugify(f"{lead.name} {extra}") if extra else base
-        n = 2
-        unique = cand
+        cand = slugify(f"{lead.name} {extra}") if extra else slugify(lead.name)
+        unique, n = cand, 2
         while unique in used:
             unique = f"{cand}-{n}"
             n += 1

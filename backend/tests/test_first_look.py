@@ -183,3 +183,16 @@ def test_same_name_leads_get_separate_preview_folders(tmp_path):
     assert pa != pb and pa.exists() and pb.exists()
     again = Lead.from_dict(b.to_dict())
     assert again.slug == b.slug
+
+
+def test_recorded_slug_survives_filtering(tmp_path):
+    from app.first_look.models import assign_unique_slugs
+    a = Lead(name="Mariscos Uno", source="CSV", address="1 A St")
+    b = Lead(name="Mariscos Uno", source="CSV", address="9 B Ave")
+    assign_unique_slugs([a, b])
+    kept = Lead.from_dict(b.to_dict())  # only this one survives a tier filter
+    assign_unique_slugs([kept])
+    assert kept.slug == b.slug != "mariscos-uno"
+    leads_file = tmp_path / "leads.json"
+    leads_file.write_text(json.dumps([b.to_dict()]))
+    assert cli.main(["build", "--leads", str(leads_file), "--slug", b.slug, "--out", str(tmp_path / "p")]) == 0
