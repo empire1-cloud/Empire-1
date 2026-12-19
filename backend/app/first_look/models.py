@@ -1,0 +1,71 @@
+"""Data model for leads. Every fact keeps the name of the source it came from."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, List, Optional
+
+
+def slugify(text: str) -> str:
+    """ASCII slug that keeps accented Spanish names readable (Peña -> pena)."""
+    norm = unicodedata.normalize("NFKD", text or "")
+    ascii_text = norm.encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text).strip("-")
+    return slug or "business"
+
+
+@dataclass
+class WebsiteCheck:
+    """Result of looking at a lead's web presence."""
+
+    status: str  # none | third_party_only | unreachable | weak | ok | not_checked
+    url: Optional[str] = None
+    weakness: int = 0  # 0 (fine) .. 100 (no site at all)
+    reasons: List[str] = field(default_factory=list)
+    checked_at: Optional[str] = None
+
+
+@dataclass
+class Lead:
+    name: str
+    source: str  # e.g. "OpenStreetMap", "CSV: my-list.csv"
+    source_id: Optional[str] = None
+    category: Optional[str] = None  # restaurant | fast_food | cafe | ...
+    cuisine: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    postcode: Optional[str] = None
+    phone: Optional[str] = None
+    website: Optional[str] = None
+    hours: Optional[str] = None  # OSM opening_hours syntax or free text
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    socials: Dict[str, str] = field(default_factory=dict)
+    brand: Optional[str] = None  # chains carry a brand tag in OSM
+    website_check: Optional[WebsiteCheck] = None
+    score: int = 0
+    tier: str = "C"
+    score_reasons: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+
+    @property
+    def slug(self) -> str:
+        return slugify(self.name)
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = asdict(self)
+        data["slug"] = self.slug
+        return data
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Lead":
+        data = dict(data)
+        data.pop("slug", None)
+        check = data.pop("website_check", None)
+        known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        lead = cls(**{k: v for k, v in data.items() if k in known})
+        if isinstance(check, dict):
+            lead.website_check = WebsiteCheck(**check)
+        return lead
